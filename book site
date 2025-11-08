@@ -1,0 +1,314 @@
+/*
+Online Bookstore - Single-file React App (App.jsx)
+Features:
+- First-open popup to choose novel type (category selection)
+- Login form capturing customer details (name, email, address, phone)
+- Catalog with categories (including Romance subsections)
+- Book cards with image, title, author, price, description
+- Quantity selector per book, add-to-cart
+- Cart overview and checkout
+- Payment options: Card payment mock + QR/Camera "Scan to Pay" (uses html5-qrcode if available)
+- LocalStorage persistence for user and cart
+
+How to use:
+1. Create a React app (Vite or CRA). Example with CRA:
+   npx create-react-app my-bookstore
+   cd my-bookstore
+2. Install dependency for QR scanning (optional but recommended):
+   npm install html5-qrcode
+3. Replace src/App.jsx with this file's contents, and ensure Tailwind is set up (or remove classNames / use your own CSS).
+4. npm start
+
+Notes:
+- This is a frontend-only demo. Payment processing is mocked. Replace the payment flows with a real payment gateway for production (Stripe, Razorpay, PayPal).
+- If html5-qrcode isn't installed, the "Scan to Pay" option will show a simulated scanner UI instead.
+*/
+
+import React, { useEffect, useState, useRef } from "react";
+import { FiShoppingCart, FiUser, FiX, FiLogOut, FiCamera } from "react-icons/fi";
+
+// Sample book data (you can extend this or fetch from an API)
+const SAMPLE_BOOKS = [
+  {
+    id: "r1",
+    category: "Romance",
+    subcategory: "Contemporary",
+    title: "Hearts in Mumbai",
+    author: "A. Sharma",
+    price: 299,
+    img: "https://images.unsplash.com/photo-1512820790803-83ca734da794?w=800&q=60",
+    desc: "A contemporary romance set in the bustling streets of Mumbai.",
+  },
+  {
+    id: "r2",
+    category: "Romance",
+    subcategory: "Historical",
+    title: "Victorian Letters",
+    author: "L. Bennett",
+    price: 399,
+    img: "https://images.unsplash.com/photo-1529651737248-5f2f1f6d1f5e?w=800&q=60",
+    desc: "Love and letters across a changing empire.",
+  },
+  {
+    id: "r3",
+    category: "Romance",
+    subcategory: "Paranormal",
+    title: "Moonlight Whispers",
+    author: "K. Rao",
+    price: 349,
+    img: "https://images.unsplash.com/photo-1507842217343-583bb7270b66?w=800&q=60",
+    desc: "A paranormal romance with a touching heart.",
+  },
+  {
+    id: "f1",
+    category: "Fiction",
+    subcategory: "Literary",
+    title: "City of Echoes",
+    author: "R. Kumar",
+    price: 259,
+    img: "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=800&q=60",
+    desc: "A literary journey through memory and place.",
+  },
+  // add more books as needed
+];
+
+export default function App() {
+  const [books] = useState(SAMPLE_BOOKS);
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [showCategoryPopup, setShowCategoryPopup] = useState(false);
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("bb_user")) || null;
+    } catch (e) {
+      return null;
+    }
+  });
+  const [cart, setCart] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("bb_cart")) || {};
+    } catch (e) {
+      return {};
+    }
+  });
+  const [showLogin, setShowLogin] = useState(false);
+  const [showCart, setShowCart] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
+  const [scannerMessage, setScannerMessage] = useState("");
+  const scannerRef = useRef(null);
+
+  useEffect(() => {
+    const firstVisit = localStorage.getItem("bb_first_visit");
+    if (!firstVisit) {
+      setShowCategoryPopup(true);
+      localStorage.setItem("bb_first_visit", "done");
+    }
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("bb_user", JSON.stringify(user));
+  }, [user]);
+
+  useEffect(() => {
+    localStorage.setItem("bb_cart", JSON.stringify(cart));
+  }, [cart]);
+
+  // Derived lists
+  const categories = Array.from(new Set(books.map((b) => b.category)));
+  const romanceSubcats = Array.from(
+    new Set(books.filter((b) => b.category === "Romance").map((b) => b.subcategory))
+  );
+
+  function addToCart(bookId, qty) {
+    setCart((c) => {
+      const newC = { ...c };
+      if (!newC[bookId]) newC[bookId] = 0;
+      newC[bookId] += qty;
+      return newC;
+    });
+  }
+
+  function updateCartItem(bookId, qty) {
+    setCart((c) => {
+      const newC = { ...c };
+      if (qty <= 0) delete newC[bookId];
+      else newC[bookId] = qty;
+      return newC;
+    });
+  }
+
+  function clearCart() {
+    setCart({});
+  }
+
+  function logout() {
+    setUser(null);
+    localStorage.removeItem("bb_user");
+  }
+
+  function openScanner() {
+    setShowScanner(true);
+    setScannerMessage("");
+    // try to dynamically import html5-qrcode for scanning
+    import("html5-qrcode")
+      .then(({ Html5Qrcode }) => {
+        const elementId = "reader";
+        const qrCodeRegionId = elementId;
+        const config = { fps: 10, qrbox: 250 };
+        const html5QrCode = new Html5Qrcode(qrCodeRegionId);
+        scannerRef.current = html5QrCode;
+        html5QrCode
+          .start(
+            { facingMode: "environment" },
+            config,
+            (decodedText) => {
+              setScannerMessage(`Scanned: ${decodedText}`);
+              // simulate a successful payment when something is scanned
+              html5QrCode.stop().then(() => setShowScanner(false));
+            },
+            (errorMessage) => {
+              // console.log("scan error", errorMessage)
+            }
+          )
+          .catch((err) => {
+            setScannerMessage("Camera access denied or not available.");
+            console.error(err);
+          });
+      })
+      .catch((err) => {
+        console.warn("html5-qrcode not installed. Falling back to mock scanner.", err);
+        setScannerMessage("Scanner not available. Use mock input.");
+      });
+  }
+
+  function closeScanner() {
+    setShowScanner(false);
+    setScannerMessage("");
+    if (scannerRef.current) {
+      scannerRef.current
+        .stop()
+        .catch(() => {})
+        .finally(() => {
+          scannerRef.current = null;
+        });
+    }
+  }
+
+  function handleCheckout(paymentMethod) {
+    // Very simple mock checkout
+    const total = cartTotal();
+    if (!user) {
+      alert("Please login / enter your details before checkout.");
+      setShowLogin(true);
+      return;
+    }
+    if (total === 0) {
+      alert("Your cart is empty.");
+      return;
+    }
+
+    if (paymentMethod === "qr") {
+      openScanner();
+      return;
+    }
+
+    // For card payment we just simulate success
+    alert(`Payment of ₹${total} successful via ${paymentMethod}!\nThank you, ${user.name}.`);
+    clearCart();
+  }
+
+  function cartItemsDetailed() {
+    return Object.entries(cart).map(([id, qty]) => {
+      const b = books.find((x) => x.id === id);
+      return { ...b, qty };
+    });
+  }
+
+  function cartTotal() {
+    return Object.entries(cart).reduce((sum, [id, qty]) => {
+      const b = books.find((x) => x.id === id);
+      return sum + (b ? b.price * qty : 0);
+    }, 0);
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 text-gray-900">
+      {/* Header */}
+      <header className="bg-white shadow sticky top-0 z-20">
+        <div className="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="text-xl font-bold">BookBarn</div>
+            <div className="text-sm text-gray-500">Buy books by category & taste</div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <div className="hidden sm:block">
+              <select
+                value={selectedCategory || "all"}
+                onChange={(e) => setSelectedCategory(e.target.value === "all" ? null : e.target.value)}
+                className="border rounded px-2 py-1"
+              >
+                <option value="all">All categories</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {user ? (
+              <div className="flex items-center gap-2">
+                <img
+                  src={`https://ui-avatars.com/api/?name=${encodeURIComponent(user.name)}&background=4e46f5&color=fff`}
+                  alt="avatar"
+                  className="w-8 h-8 rounded-full"
+                />
+                <div className="text-sm">{user.name}</div>
+                <button onClick={logout} className="text-sm text-red-500 ml-2">
+                  <FiLogOut />
+                </button>
+              </div>
+            ) : (
+              <button onClick={() => setShowLogin(true)} className="flex items-center gap-2 border px-3 py-1 rounded">
+                <FiUser /> Login
+              </button>
+            )}
+
+            <button
+              onClick={() => setShowCart(true)}
+              className="relative flex items-center gap-2 border px-3 py-1 rounded"
+            >
+              <FiShoppingCart /> Cart
+              <span className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full px-2 text-xs">
+                {Object.values(cart).reduce((a, b) => a + b, 0)}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main */}
+      <main className="max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
+        <aside className="lg:col-span-1 bg-white p-4 rounded shadow">
+          <h3 className="font-semibold mb-2">Browse</h3>
+          <div className="mb-4">
+            <div className="font-medium">Romance Subsections</div>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {romanceSubcats.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => {
+                    setSelectedCategory("Romance");
+                    // as filter we can store subcategory in selectedCategory too; for simplicity we'll just set category and show buttons
+                  }}
+                  className="px-2 py-1 border rounded text-sm"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h4 className="font-medium">Quick Filters</h4>
+            <div className="mt
